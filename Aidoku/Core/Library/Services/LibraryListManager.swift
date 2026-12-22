@@ -97,6 +97,7 @@ extension LibraryListManager {
                     format: "mangaId == %@ AND sourceId == %@ AND completed == true",
                     manga.id, manga.sourceId
                 )
+                let chaptersRead = (try? context.count(for: readRequest)) ?? 0
                 let categories = (libraryObject.categories?.allObjects as? [CategoryObject]) ?? []
 
                 return .init(
@@ -112,8 +113,9 @@ extension LibraryListManager {
                     sourceInstalled: sourceKeys.contains(manga.sourceId),
                     categories: categories.compactMap { $0.title }.sorted(),
                     chapters: manga.chapters?.count ?? 0,
-                    chaptersRead: (try? context.count(for: readRequest)) ?? 0,
-                    lastRead: libraryObject.lastRead,
+                    chaptersRead: chaptersRead,
+                    // the database fills in the date a title was added, even if it was never read
+                    lastRead: chaptersRead > 0 ? libraryObject.lastRead : nil,
                     dateAdded: libraryObject.dateAdded,
                     url: manga.url,
                     description: manga.desc
