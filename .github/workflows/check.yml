@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [personal]
-    paths-ignore: ['.github/workflows/release.yml', '.github/actions/**', '**.md']
+    paths-ignore: ['.github/workflows/release.yml', '.github/actions/**', 'codemagic.yaml', '**.md']
 
 permissions:
   contents: read
