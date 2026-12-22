@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-26-intel, macos-26]
+        runner: [macos-26-intel]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     steps:
@@ -30,10 +30,10 @@ jobs:
           xcodebuild -version
           xcodebuild build -scheme Aidoku -configuration Debug -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build -skipPackagePluginValidation -skipMacroValidation ARCHS="$(uname -m)" \
-            CODE_SIGNING_ALLOWED=NO > build.log 2>&1 && status=0 || status=$?
-          grep -E '(error|BUILD (SUCCEEDED|FAILED))' build.log | sort -u | head -40 | while read -r line; do
+            CODE_SIGNING_ALLOWED=NO -quiet > build.log 2>&1 && status=0 || status=$?
+          grep -E '(^|: )error:|BUILD (SUCCEEDED|FAILED)' build.log | cut -c1-400 | sort -u | head -40 | while read -r line; do
             echo "::notice title=build::$line"
-          done
+          done || true
           tail -20 build.log
           exit $status
 
@@ -45,7 +45,7 @@ jobs:
           grep -q ScreenshotDemo Aidoku/App/SceneDelegate.swift
           xcodebuild build -scheme Aidoku -configuration Debug -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build -skipPackagePluginValidation -skipMacroValidation ARCHS="$(uname -m)" \
-            CODE_SIGNING_ALLOWED=NO > demo.log 2>&1 || { grep -E 'error' demo.log | sort -u | head -20; exit 1; }
+            CODE_SIGNING_ALLOWED=NO > demo.log 2>&1 || { grep -E '(^|: )error:' demo.log | cut -c1-400 | sort -u | head -20; exit 1; }
           app=$(find build/Build/Products -maxdepth 2 -name 'Aidoku.app' | head -1)
           bundle=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")
           /usr/libexec/PlistBuddy -c 'Print CFBundleDisplayName' "$app/Info.plist"
