@@ -10,7 +10,12 @@ permissions:
 
 jobs:
   ipa:
-    runs-on: macos-26-intel
+    # Free Macs can be out of capacity, so whichever kind starts first makes the file. Both have Xcode 26.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26-intel, macos-26]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
@@ -39,5 +44,6 @@ jobs:
           file="$name-$version-build$build.ipa"
           zip -qry "$file" Payload
           shasum -a 256 "$file"
+          if gh release view "build-$GITHUB_RUN_NUMBER" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then exit 0; fi
           gh release create "build-$GITHUB_RUN_NUMBER" "$file" --target "$GITHUB_SHA" --prerelease \
             --title "$name $version ($build)" --notes "Unsigned personal build, made from this branch. Source: $GITHUB_SHA"
