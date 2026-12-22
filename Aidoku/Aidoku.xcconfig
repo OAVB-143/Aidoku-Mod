@@ -9,6 +9,9 @@
 APP_ID_PREFIX               = com.oavb143
 APP_ID_SUFFIX               = aidoku
 
+// the name under the icon, change it here only
+APP_DISPLAY_NAME            = Inkshelf
+
 PRODUCT_BUNDLE_IDENTIFIER   = $(APP_ID_PREFIX).$(APP_ID_SUFFIX)
 
 // ----- iCloud / CloudKit -----
