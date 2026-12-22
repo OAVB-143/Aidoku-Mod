@@ -25,7 +25,7 @@ jobs:
           token: ${{ github.token }}
   try2:
     needs: [try1]
-    if: always() && needs.try1.result == 'cancelled'
+    if: always() && needs.try1.result != 'success'
     strategy:
       fail-fast: false
       matrix:
@@ -39,7 +39,7 @@ jobs:
           token: ${{ github.token }}
   try3:
     needs: [try1, try2]
-    if: always() && needs.try2.result == 'cancelled'
+    if: always() && needs.try2.result != 'success'
     strategy:
       fail-fast: false
       matrix:
@@ -53,7 +53,7 @@ jobs:
           token: ${{ github.token }}
   try4:
     needs: [try1, try2, try3]
-    if: always() && needs.try3.result == 'cancelled'
+    if: always() && needs.try3.result != 'success'
     strategy:
       fail-fast: false
       matrix:
@@ -67,7 +67,7 @@ jobs:
           token: ${{ github.token }}
   try5:
     needs: [try1, try2, try3, try4]
-    if: always() && needs.try4.result == 'cancelled'
+    if: always() && needs.try4.result != 'success'
     strategy:
       fail-fast: false
       matrix:
@@ -81,7 +81,7 @@ jobs:
           token: ${{ github.token }}
   try6:
     needs: [try1, try2, try3, try4, try5]
-    if: always() && needs.try5.result == 'cancelled'
+    if: always() && needs.try5.result != 'success'
     strategy:
       fail-fast: false
       matrix:
