@@ -616,7 +616,7 @@ extension MangaView {
 }
 
 extension MangaView {
-    @ContentBuilder
+    @ToolbarContentBuilder
     var toolbarContentBase: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
             rightNavbarButton
@@ -646,7 +646,7 @@ extension MangaView {
     }
 
     @available(iOS 26.0, *)
-    @ContentBuilder
+    @ToolbarContentBuilder
     var toolbarContentiOS26: some ToolbarContent {
         toolbarContentBase
 

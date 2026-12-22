@@ -106,7 +106,7 @@ struct FilterListSheetView: View {
         }
     }
 
-    @ContentBuilder
+    @ToolbarContentBuilder
     var commonToolbarContent: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
             Button(NSLocalizedString("CANCEL")) {
@@ -126,7 +126,7 @@ struct FilterListSheetView: View {
     }
 
     @available(iOS 26.0, *)
-    @ContentBuilder
+    @ToolbarContentBuilder
     var toolbarContentiOS26: some ToolbarContent {
         commonToolbarContent
 
@@ -148,7 +148,7 @@ struct FilterListSheetView: View {
         }
     }
 
-    @ContentBuilder
+    @ToolbarContentBuilder
     var toolbarContentiOS18: some ToolbarContent {
         commonToolbarContent
 
