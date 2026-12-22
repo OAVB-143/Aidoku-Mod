@@ -9,10 +9,14 @@ import BackgroundTasks
 
 extension BGTaskScheduler {
     func submit(request: BGTaskRequest) async throws {
+#if compiler(>=6.4)
        if #available(iOS 27.0, *) {
            try await submitTaskRequest(request)
        } else {
             try submit(request)
        }
+#else
+        try submit(request)
+#endif
     }
 }

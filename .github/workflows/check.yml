@@ -14,8 +14,12 @@ concurrency:
 
 jobs:
   build:
-    # The source needs the iOS 27 SDK, and only this image has Xcode 27.
-    runs-on: xcode-27
+    # Upstream uses Xcode 27, but its machines can be hard to get. Both labels are standard, free runners.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, xcode-27]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
