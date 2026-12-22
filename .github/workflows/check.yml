@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [personal]
+    paths-ignore: ['.github/workflows/release.yml', '**.md']
 
 permissions:
   contents: read
