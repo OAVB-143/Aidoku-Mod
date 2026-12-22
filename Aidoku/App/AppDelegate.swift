@@ -587,6 +587,16 @@ extension AppDelegate {
             }
         } else if url.pathExtension == "json" || url.pathExtension == "aib" {
             Task {
+                // a file of cleaned-up tags is also json, but it isn't a backup
+                do {
+                    if let result = try await LibraryListManager.shared.importTagsIfPresent(from: url) {
+                        presentAlert(title: "Tags Updated", message: result.message)
+                        return
+                    }
+                } catch {
+                    presentAlert(title: NSLocalizedString("IMPORT_FAIL"), message: error.localizedDescription)
+                    return
+                }
                 if await BackupManager.shared.importBackup(from: url) {
                     presentAlert(
                         title: NSLocalizedString("BACKUP_IMPORT_SUCCESS"),

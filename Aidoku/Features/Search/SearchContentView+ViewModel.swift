@@ -176,8 +176,17 @@ extension SearchContentView.ViewModel {
 
         guard !query.isEmpty else { return }
 
-        let sources = filteredSources()
+        let sources = await sortedByUse(filteredSources())
+        guard !Task.isCancelled else { return }
         await appendFetchedData(query: query, sources: sources)
+    }
+
+    /// Puts the sources that library titles come from first, since only a few sources are searched at a time.
+    private func sortedByUse(_ sources: [AidokuRunner.Source]) async -> [AidokuRunner.Source] {
+        let usedKeys = await CoreDataManager.shared.container.performBackgroundTask { @Sendable context in
+            Set(CoreDataManager.shared.getLibraryManga(context: context).compactMap { $0.manga?.sourceId })
+        }
+        return sources.filter { usedKeys.contains($0.key) } + sources.filter { !usedKeys.contains($0.key) }
     }
 
     private func appendFetchedData(query: String, sources: [AidokuRunner.Source]) async {

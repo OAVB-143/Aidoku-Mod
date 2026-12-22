@@ -32,7 +32,10 @@ struct LibrarySettings: Sendable {
             updateOnlyOnWifi,
             refreshMetadata,
             notifyNewChapters,
-            filtersData
+            filtersData,
+            showSavedShelf,
+            showRecommendations,
+            exportsLibraryList
         ]
     }
 
@@ -63,4 +66,9 @@ struct LibrarySettings: Sendable {
     let notifyNewChapters = SettingsKey<Bool>("Library.notifyNewChapters", default: false)
 
     let filtersData = SettingsKey<Data?>("Library.filters")
+
+    // personal build additions
+    let showSavedShelf = SettingsKey<Bool>("Library.showSavedShelf", default: true)
+    let showRecommendations = SettingsKey<Bool>("Library.showRecommendations", default: true)
+    let exportsLibraryList = SettingsKey<Bool>("Library.exportsLibraryList", default: true)
 }

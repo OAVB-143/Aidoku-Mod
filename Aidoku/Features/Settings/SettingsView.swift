@@ -365,6 +365,8 @@ extension SettingsView {
             SourceListsView()
         } else if key == "Backups" {
             BackupsView().environmentObject(path)
+        } else if key == "LibraryList" {
+            LibraryListView().environmentObject(path)
         } else if key == "Downloads" {
             DownloadsView().environmentObject(path)
         }

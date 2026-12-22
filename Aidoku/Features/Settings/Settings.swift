@@ -166,6 +166,15 @@ enum Settings {
                 ))
             ),
             .init(
+                key: "LibraryList",
+                title: "Library List",
+                value: .page(.init(
+                    items: [],
+                    inlineTitle: true,
+                    icon: .system(name: "tag.fill", color: "orange", inset: 6)
+                ))
+            ),
+            .init(
                 key: "Downloads",
                 title: NSLocalizedString("DOWNLOADS"),
                 value: .page(.init(

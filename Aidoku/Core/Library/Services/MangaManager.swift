@@ -448,6 +448,7 @@ extension MangaManager {
                         }
                     }
                 )
+                await LibraryListManager.shared.libraryRefreshed()
                 libraryRefreshTask = nil
                 AppSettings.flags.libraryRefreshInProgress.reset()
             }

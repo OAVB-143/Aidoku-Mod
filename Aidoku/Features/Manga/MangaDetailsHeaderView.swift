@@ -218,6 +218,8 @@ struct MangaDetailsHeaderView: View {
             .padding(.horizontal, 20)
             .allowsHitTesting(!readButtonDisabled)
 
+            RelatedShelvesView(manga: manga)
+
             // hide the chapter list header if there are no chapters and the other downloads header is shown
             if !(manga.chapters ?? chapters).isEmpty || !hasOtherDownloads {
                 ChapterListHeaderView(
