@@ -36,3 +36,35 @@ jobs:
           done
           tail -20 build.log
           exit $status
+
+      # The pictures go into the log as text. They only ever show made-up titles.
+      - name: Take screenshots
+        run: |
+          cp .github/screens/ScreenshotDemo.swift Aidoku/App/
+          sed -i '' 's/^            window.makeKeyAndVisible()$/&; ScreenshotDemo.start(in: window)/' Aidoku/App/SceneDelegate.swift
+          grep -q ScreenshotDemo Aidoku/App/SceneDelegate.swift
+          xcodebuild build -scheme Aidoku -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build -skipPackagePluginValidation -skipMacroValidation ARCHS=arm64 \
+            CODE_SIGNING_ALLOWED=NO > demo.log 2>&1 || { grep -E 'error' demo.log | sort -u | head -20; exit 1; }
+          app=$(find build/Build/Products -maxdepth 2 -name 'Aidoku.app' | head -1)
+          bundle=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")
+          /usr/libexec/PlistBuddy -c 'Print CFBundleDisplayName' "$app/Info.plist"
+          device=$(xcrun simctl list devices available | grep -E 'iPhone 1[67]' | head -1 | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" "$app"
+          for screen in library title settings; do
+            SIMCTL_CHILD_DEMO_SCREEN=$screen xcrun simctl launch --terminate-running-process "$device" "$bundle"
+            sleep 20
+            xcrun simctl io "$device" screenshot --type=png "$screen.png"
+          done
+          xcrun simctl terminate "$device" "$bundle"
+          sleep 2
+          xcrun simctl io "$device" screenshot --type=png home.png
+          data=$(xcrun simctl get_app_container "$device" "$bundle" data)
+          find "$data/Documents/Library List" -type f -exec sh -c 'echo "$1"; head -c 900 "$1"' _ {} \;
+          for name in library title settings home; do
+            sips -Z 1400 -s format jpeg -s formatOptions 70 "$name.png" --out "$name.jpg" > /dev/null
+            echo "=====BEGIN $name"
+            base64 -b 160 -i "$name.jpg"
+            echo "=====END $name"
+          done
