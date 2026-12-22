@@ -8,42 +8,88 @@ on:
 permissions:
   contents: write
 
+# Free Macs can be out of capacity, and GitHub gives up on a job after 15 minutes. So each try asks for every
+# kind of Mac that can build this, and a new try starts when none was free.
 jobs:
-  ipa:
-    # Free Macs can be out of capacity, so whichever kind starts first makes the file. Both have Xcode 26.
+  try1:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-26-intel, macos-26]
+        runner: [macos-26-intel, macos-26, xcode-27]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-      - name: Build for iPhone
-        run: |
-          xcodebuild archive -scheme Aidoku -configuration Release -destination 'generic/platform=iOS' \
-            -archivePath "$RUNNER_TEMP/app.xcarchive" -derivedDataPath "$RUNNER_TEMP/build" \
-            -skipPackagePluginValidation -skipMacroValidation \
-            CODE_SIGN_IDENTITY= CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO -quiet > build.log 2>&1 && status=0 || status=$?
-          grep -E '(^|: )error:' build.log | cut -c1-400 | sort -u | head -40 || true
-          tail -20 build.log
-          exit $status
-      # Unsigned. It gets signed on the owner's side.
-      - name: Package and publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir Payload
-          cp -R "$RUNNER_TEMP/app.xcarchive/Products/Applications/Aidoku.app" Payload/
-          plist=Payload/Aidoku.app/Info.plist
-          read_key() { /usr/libexec/PlistBuddy -c "Print $1" "$plist"; }
-          name=$(read_key CFBundleDisplayName)
-          version=$(read_key CFBundleShortVersionString)
-          build=$(read_key CFBundleVersion)
-          lipo -info Payload/Aidoku.app/Aidoku
-          file="$name-$version-build$build.ipa"
-          zip -qry "$file" Payload
-          shasum -a 256 "$file"
-          if gh release view "build-$GITHUB_RUN_NUMBER" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then exit 0; fi
-          gh release create "build-$GITHUB_RUN_NUMBER" "$file" --target "$GITHUB_SHA" --prerelease \
-            --title "$name $version ($build)" --notes "Unsigned personal build, made from this branch. Source: $GITHUB_SHA"
+      - uses: ./.github/actions/ipa
+        with:
+          token: ${{ github.token }}
+  try2:
+    needs: [try1]
+    if: always() && needs.try1.result == 'cancelled'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26-intel, macos-26, xcode-27]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/ipa
+        with:
+          token: ${{ github.token }}
+  try3:
+    needs: [try1, try2]
+    if: always() && needs.try2.result == 'cancelled'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26-intel, macos-26, xcode-27]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/ipa
+        with:
+          token: ${{ github.token }}
+  try4:
+    needs: [try1, try2, try3]
+    if: always() && needs.try3.result == 'cancelled'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26-intel, macos-26, xcode-27]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/ipa
+        with:
+          token: ${{ github.token }}
+  try5:
+    needs: [try1, try2, try3, try4]
+    if: always() && needs.try4.result == 'cancelled'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26-intel, macos-26, xcode-27]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/ipa
+        with:
+          token: ${{ github.token }}
+  try6:
+    needs: [try1, try2, try3, try4, try5]
+    if: always() && needs.try5.result == 'cancelled'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26-intel, macos-26, xcode-27]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/ipa
+        with:
+          token: ${{ github.token }}

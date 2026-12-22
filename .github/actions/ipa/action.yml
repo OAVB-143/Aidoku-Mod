@@ -1,0 +1,52 @@
+name: Make the ipa
+description: Builds the unsigned ipa and publishes it on a release, unless this run already did
+
+inputs:
+  token:
+    description: Token that may write releases
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: See if this run already made it
+      id: made
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+      run: |
+        if gh release view "build-$GITHUB_RUN_NUMBER" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+          echo "already=yes" >> "$GITHUB_OUTPUT"
+        fi
+    - name: Build for iPhone
+      if: steps.made.outputs.already != 'yes'
+      shell: bash
+      run: |
+        xcodebuild archive -scheme Aidoku -configuration Release -destination 'generic/platform=iOS' \
+          -archivePath "$RUNNER_TEMP/app.xcarchive" -derivedDataPath "$RUNNER_TEMP/build" \
+          -skipPackagePluginValidation -skipMacroValidation \
+          CODE_SIGN_IDENTITY= CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO -quiet > build.log 2>&1 && status=0 || status=$?
+        grep -E '(^|: )error:' build.log | cut -c1-400 | sort -u | head -40 || true
+        tail -20 build.log
+        exit $status
+    # Unsigned. It gets signed on the owner's side.
+    - name: Package and publish
+      if: steps.made.outputs.already != 'yes'
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+      shell: bash
+      run: |
+        mkdir Payload
+        cp -R "$RUNNER_TEMP/app.xcarchive/Products/Applications/Aidoku.app" Payload/
+        plist=Payload/Aidoku.app/Info.plist
+        read_key() { /usr/libexec/PlistBuddy -c "Print $1" "$plist"; }
+        name=$(read_key CFBundleDisplayName)
+        version=$(read_key CFBundleShortVersionString)
+        build=$(read_key CFBundleVersion)
+        lipo -info Payload/Aidoku.app/Aidoku
+        file="$name-$version-build$build.ipa"
+        zip -qry "$file" Payload
+        shasum -a 256 "$file"
+        if gh release view "build-$GITHUB_RUN_NUMBER" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then exit 0; fi
+        gh release create "build-$GITHUB_RUN_NUMBER" "$file" --target "$GITHUB_SHA" --prerelease \
+          --title "$name $version ($build)" --notes "Unsigned personal build, made from this branch. Source: $GITHUB_SHA"
