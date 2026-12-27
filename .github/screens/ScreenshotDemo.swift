@@ -123,15 +123,15 @@ enum ScreenshotDemo {
         func names(_ shelf: LibraryShelf) -> [String] { model.manga(on: shelf).compactMap(\.title) }
 
         await model.loadLibrary()
-        print("DEMO start: \(LibraryShelf.allCases.map(names))")
+        print("DEMO start: \(LibraryShelf.allCases.map { names($0) })")
         await model.move(manga: titles.suffix(3).map(\.identifier), to: .archive)
-        print("DEMO moved: \(LibraryShelf.allCases.map(names))")
+        print("DEMO moved: \(LibraryShelf.allCases.map { names($0) })")
         for shelf in LibraryShelf.allCases {
             await model.setSort(method: .alphabetical, ascending: false, on: shelf)
         }
-        let before = LibraryShelf.allCases.map(names)
+        let before = LibraryShelf.allCases.map { names($0) }
         await model.setSort(method: .alphabetical, ascending: true, on: .reading)
-        let after = LibraryShelf.allCases.map(names)
+        let after = LibraryShelf.allCases.map { names($0) }
         print("DEMO reading sorted: \(after[0])")
         print("DEMO only reading changed: \(after[0] == before[0].reversed() && after[1] == before[1] && after[2] == before[2])")
         if screen == "reordered" {
@@ -139,7 +139,7 @@ enum ScreenshotDemo {
             print("DEMO order: \(model.shelves)")
         }
         LibraryShelfStore.shared.reload()
-        print("DEMO stored: \(LibraryShelf.allCases.map(names) == after) \(model.shelves)")
+        print("DEMO stored: \(LibraryShelf.allCases.map { names($0) } == after) \(model.shelves)")
         library.updateDataSource()
         try? await Task.sleep(nanoseconds: 2_000_000_000)
 

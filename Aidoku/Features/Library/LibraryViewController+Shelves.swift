@@ -35,7 +35,7 @@ extension LibraryViewController {
     }
 
     private func configure(header: LibraryShelfHeader, at section: Int) {
-        guard let shelf = shelf(at: section) else { return }
+        guard let shelf = self.shelf(at: section) else { return }
         header.configure(
             shelf: shelf,
             count: dataSource.snapshot().numberOfItems(inSection: .shelf(shelf)),
@@ -140,7 +140,7 @@ extension LibraryViewController: UICollectionViewDragDelegate {
     ) -> [UIDragItem] {
         let selected = collectionView.indexPathsForSelectedItems ?? []
         let indexPaths = isEditing && selected.contains(indexPath) ? selected : [indexPath]
-        return indexPaths.compactMap(makeDragItem)
+        return indexPaths.compactMap { makeDragItem(at: $0) }
     }
 
     func collectionView(
@@ -151,7 +151,8 @@ extension LibraryViewController: UICollectionViewDragDelegate {
     ) -> [UIDragItem] {
         guard let item = makeDragItem(at: indexPath) else { return [] }
         let dragged = session.items.compactMap { $0.localObject as? MangaIdentifier }
-        return dragged.contains { $0 == item.localObject as? MangaIdentifier } ? [] : [item]
+        let isDragged = dragged.contains { $0 == item.localObject as? MangaIdentifier }
+        return isDragged ? [] : [item]
     }
 
     func collectionView(_ collectionView: UICollectionView, dragSessionIsRestrictedToDraggingApplication session: UIDragSession) -> Bool {
@@ -204,7 +205,7 @@ extension LibraryViewController: UICollectionViewDropDelegate {
         else {
             return
         }
-        let objects = coordinator.items.map(\.dragItem.localObject)
+        let objects = coordinator.items.map { $0.dragItem.localObject }
         if let shelf = objects.first as? LibraryShelf {
             move(shelf: shelf, to: target)
         } else {
