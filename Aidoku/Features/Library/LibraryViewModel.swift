@@ -16,13 +16,21 @@ class LibraryViewModel {
     var sourceKeys: [String] = []
 
     // what the shelves are sorted by, and which titles were started
-    private struct SortValues {
+    private struct SortValues: Sendable {
         let lastRead: Date?
         let lastOpened: Date?
         let lastUpdated: Date?
         let dateAdded: Date?
         let lastChapter: Date?
         let totalChapters: Int
+    }
+    private struct LoadedLibrary: Sendable {
+        let actuallyEmpty: Bool
+        let pinnedManga: [MangaInfo]
+        let manga: [MangaInfo]
+        let sourceKeys: Set<String>
+        let sortValues: [MangaIdentifier: SortValues]
+        let startedManga: Set<MangaIdentifier>
     }
     private var sortValues: [MangaIdentifier: SortValues] = [:]
     private var startedManga: Set<MangaIdentifier> = []
@@ -219,15 +227,7 @@ extension LibraryViewModel {
         let filters = self.activeFilters
         let currentCategory = (isInUncategorizedCategory || isInRealCategory) ? self.currentCategory : nil
 
-        let (
-            success,
-            actuallyEmpty,
-            pinnedManga,
-            manga,
-            sourceKeys,
-            sortValues,
-            startedManga
-        ) = await CoreDataManager.shared.container.performBackgroundTask { @Sendable [pinType] context in
+        let result = await CoreDataManager.shared.container.performBackgroundTask { @Sendable [pinType] context -> LoadedLibrary? in
             var pinnedManga: [MangaInfo] = []
             var manga: [MangaInfo] = []
             var sourceKeys: Set<String> = []
@@ -245,7 +245,7 @@ extension LibraryViewModel {
                 request.predicate = NSPredicate(format: "manga != nil")
             }
             guard let libraryObjects = try? context.fetch(request) else {
-                return (false, true, pinnedManga, manga, sourceKeys, sortValues, startedManga)
+                return nil
             }
 
             let actuallyEmpty = libraryObjects.isEmpty
@@ -365,19 +365,26 @@ extension LibraryViewModel {
                 }
             }
 
-            return (true, actuallyEmpty, pinnedManga, manga, sourceKeys, sortValues, startedManga)
+            return LoadedLibrary(
+                actuallyEmpty: actuallyEmpty,
+                pinnedManga: pinnedManga,
+                manga: manga,
+                sourceKeys: sourceKeys,
+                sortValues: sortValues,
+                startedManga: startedManga
+            )
         }
 
-        guard success else { return }
+        guard let result else { return }
 
-        self.pinnedManga = pinnedManga
-        self.manga = manga
+        self.pinnedManga = result.pinnedManga
+        self.manga = result.manga
         self.storedPinnedManga = nil
         self.storedManga = nil
-        self.sourceKeys = sourceKeys.sorted()
-        self.sortValues = sortValues
-        self.startedManga = startedManga
-        self.actuallyEmpty = actuallyEmpty
+        self.sourceKeys = result.sourceKeys.sorted()
+        self.sortValues = result.sortValues
+        self.startedManga = result.startedManga
+        self.actuallyEmpty = result.actuallyEmpty
 
         await fetchUnreads(skipSortCheck: true)
         await fetchDownloadCounts()
