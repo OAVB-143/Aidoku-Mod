@@ -190,6 +190,8 @@ extension MangaObject {
     @NSManaged public var scanlatorFilter: [String]?
 
     @NSManaged public var editedKeys: Int32
+    /// Kept up to date by the database itself.
+    @NSManaged public var chapterCount: Int64
 
     @NSManaged public var libraryObject: LibraryMangaObject?
     @NSManaged public var fileInfo: LocalFileInfoObject?
