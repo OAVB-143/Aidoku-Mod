@@ -17,6 +17,6 @@ workflows:
         script: |
           mkdir Payload
           cp -R out/app.xcarchive/Products/Applications/Aidoku.app Payload/
-          zip -qry "Inkshelf-0.9.1-build2.ipa" Payload
+          zip -qry "Inkshelf-0.9.1-build3.ipa" Payload
     artifacts:
       - "*.ipa"

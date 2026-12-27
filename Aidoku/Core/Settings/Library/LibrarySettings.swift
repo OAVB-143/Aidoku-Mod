@@ -35,7 +35,8 @@ struct LibrarySettings: Sendable {
             filtersData,
             showSavedShelf,
             showRecommendations,
-            exportsLibraryList
+            exportsLibraryList,
+            shelves
         ]
     }
 
@@ -71,4 +72,5 @@ struct LibrarySettings: Sendable {
     let showSavedShelf = SettingsKey<Bool>("Library.showSavedShelf", default: true)
     let showRecommendations = SettingsKey<Bool>("Library.showRecommendations", default: true)
     let exportsLibraryList = SettingsKey<Bool>("Library.exportsLibraryList", default: true)
+    let shelves = SettingsKey<Data?>("Library.shelves")
 }

@@ -851,6 +851,9 @@ extension MangaManager {
         to newManga: AidokuRunner.Manga,
         withChapters newChapters: [AidokuRunner.Chapter],
     ) async -> (AidokuRunner.Manga, AidokuRunner.Manga)? {
+        // keep the shelf it was put on
+        await LibraryShelfStore.shared.migrate(from: oldManga.identifier, to: newManga.identifier, copy: copy)
+
         // migrate settings
         if let readingMode = UserDefaults.standard.string(forKey: "Reader.readingMode.\(oldManga.identifier)") {
             UserDefaults.standard.set(readingMode, forKey: "Reader.readingMode.\(newManga.identifier)")

@@ -57,7 +57,7 @@ jobs:
           xcrun simctl bootstatus "$device" -b > /dev/null
           xcrun simctl install "$device" "$app"
           data=$(xcrun simctl get_app_container "$device" "$bundle" data)
-          for screen in library title detail settings; do
+          for screen in library archive menu reordered title; do
             SIMCTL_CHILD_DEMO_SCREEN=$screen xcrun simctl launch --terminate-running-process --stdout="$PWD/$screen.log" "$device" "$bundle"
             for _ in $(seq 60); do [ -e "$data/Documents/ready-$screen" ] && break; sleep 3; done
             xcrun simctl io "$device" screenshot --type=png "$screen.png" 2> /dev/null
@@ -68,7 +68,7 @@ jobs:
           xcrun simctl io "$device" screenshot --type=png home.png 2> /dev/null
           head -c 900 "$data/Documents/Library List/Aidoku Library.json"
           echo
-          for name in library title detail settings home; do
+          for name in library archive menu reordered title home; do
             sips -Z 1200 -s format jpeg -s formatOptions 60 "$name.png" --out "$name.jpg" > /dev/null
             echo "=====BEGIN $name"
             base64 -b 2000 -i "$name.jpg"

@@ -80,19 +80,19 @@ class OldMangaCollectionViewController: BaseCollectionViewController {
     }
 
     // MARK: Collection View Layout
+    /// For subclasses that add headers to their sections.
+    func configure(section: NSCollectionLayoutSection, at index: Int) {}
+
     override func makeCollectionViewLayout() -> UICollectionViewLayout {
         let layout = UICollectionViewCompositionalLayout { [weak self] sectionIndex, environment in
             guard let self else { return nil }
-            switch Section(rawValue: sectionIndex) {
-                case .pinned, .regular:
-                    if self.usesListLayout {
-                        return Self.makeListLayoutSection(environment: environment)
-                    } else {
-                        return Self.makeGridLayoutSection(environment: environment)
-                    }
-                case nil:
-                    return nil
+            let section = if self.usesListLayout {
+                Self.makeListLayoutSection(environment: environment)
+            } else {
+                Self.makeGridLayoutSection(environment: environment)
             }
+            self.configure(section: section, at: sectionIndex)
+            return section
         }
         let config = UICollectionViewCompositionalLayoutConfiguration()
         config.interSectionSpacing = Self.itemSpacing + Self.sectionSpacing
@@ -272,9 +272,9 @@ extension OldMangaCollectionViewController {
 
 // MARK: - Data Source
 extension OldMangaCollectionViewController {
-    enum Section: Int, CaseIterable {
-        case pinned
+    enum Section: Hashable {
         case regular
+        case shelf(LibraryShelf)
     }
 
     func makeDataSource() -> UICollectionViewDiffableDataSource<Section, MangaInfo> {
@@ -376,7 +376,8 @@ extension OldMangaCollectionViewController {
 
     @objc func arrowKeyPressed(_ sender: UIKeyCommand) {
         guard let focusedIndexPath else {
-            self.focusedIndexPath = IndexPath(item: 0, section: 0)
+            let section = (0..<collectionView.numberOfSections).first { collectionView.numberOfItems(inSection: $0) > 0 }
+            self.focusedIndexPath = section.map { IndexPath(item: 0, section: $0) }
             return
         }
 
@@ -399,17 +400,20 @@ extension OldMangaCollectionViewController {
             default: return
         }
         if position < 0 {
-            guard section > 0 else { return }
-            section -= 1
+            // skip empty sections
+            guard let previous = (0..<section).last(where: { collectionView.numberOfItems(inSection: $0) > 0 }) else { return }
+            section = previous
             let itemsInPrevSection = collectionView.numberOfItems(inSection: section)
             position += itemsInPrevSection / itemsPerRow * itemsPerRow
             if position < itemsInPrevSection - itemsPerRow {
                 position += itemsPerRow
             }
         } else if position >= collectionView.numberOfItems(inSection: section) {
-            guard section < collectionView.numberOfSections - 1 else { return }
-            section += 1
-            position -= collectionView.numberOfItems(inSection: section - 1) / itemsPerRow * itemsPerRow
+            let current = section
+            let following = (current + 1)..<max(current + 1, collectionView.numberOfSections)
+            guard let next = following.first(where: { collectionView.numberOfItems(inSection: $0) > 0 }) else { return }
+            section = next
+            position -= collectionView.numberOfItems(inSection: current) / itemsPerRow * itemsPerRow
             if position >= itemsPerRow {
                position -= itemsPerRow
             }

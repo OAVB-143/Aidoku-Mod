@@ -6,8 +6,8 @@
 //
 
 // base identifiers
-APP_ID_PREFIX               = com.oavb143
-APP_ID_SUFFIX               = aidoku
+APP_ID_PREFIX               = com.inkshelf
+APP_ID_SUFFIX               = app
 
 // the name under the icon, change it here only
 APP_DISPLAY_NAME            = Inkshelf

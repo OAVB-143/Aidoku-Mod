@@ -25,6 +25,8 @@ enum ScreenshotDemo {
                 return
             }
             switch screen {
+                case "archive", "menu", "reordered":
+                    await showShelves(screen, titles: titles, library: navigation.topViewController as? LibraryViewController)
                 case "title":
                     navigation.pushViewController(
                         MangaViewController(manga: titles[0], parent: navigation.topViewController),
@@ -67,13 +69,20 @@ enum ScreenshotDemo {
             ("The Glass Tower", ["Manhwa", "Action", "Fantasy", "System"]),
             ("Moonlit Courier", ["Manga", "Action", "Fantasy"]),
             ("Hollow Crown Academy", ["Manhwa", "Fantasy", "Monsters"]),
-            ("Rust and Rain", ["Webcomic", "Action"])
+            ("Rust and Rain", ["Webcomic", "Action"]),
+            ("Salt Road", ["Manga", "Adventure"]),
+            ("Ninth Orchard", ["Manga", "Mystery"]),
+            ("Borrowed Sky", ["Manhwa", "Romance"]),
+            ("Iron Tide", ["Manga", "Action"]),
+            ("Last Ferry North", ["Webcomic", "Drama"])
         ]
+        AppSettings.appearance.layout.set(.custom)
+        AppSettings.appearance.customPortraitRows.set(3)
         let covers = FileManager.default.documentDirectory.appendingPathComponent("Covers")
         try? FileManager.default.createDirectory(at: covers, withIntermediateDirectories: true)
         let titles = data.enumerated().map { index, item in
             let (title, tags) = item
-            try? drawCover(title, hue: CGFloat(index) / 5).write(to: covers.appendingPathComponent("demo\(index).png"))
+            try? drawCover(title, hue: CGFloat(index) / 10).write(to: covers.appendingPathComponent("demo\(index).png"))
             return AidokuRunner.Manga(
                 sourceKey: LocalSourceRunner.sourceKey,
                 key: title,
@@ -92,10 +101,61 @@ enum ScreenshotDemo {
                 }
                 CoreDataManager.shared.addToLibrary(manga: manga, chapters: chapters, context: context)
             }
+            // the first five were started
+            for manga in titles.prefix(5) {
+                _ = CoreDataManager.shared.setCompleted(
+                    chapterIds: [.init(sourceKey: manga.sourceKey, mangaKey: manga.key, chapterKey: "\(manga.key)-1")],
+                    context: context
+                )
+            }
             try? context.save()
         }
         NotificationCenter.default.post(name: .updateLibrary, object: nil)
         return titles
+    }
+
+    private static func showShelves(_ screen: String, titles: [AidokuRunner.Manga], library: LibraryViewController?) async {
+        guard let library else {
+            print("DEMO no library")
+            return
+        }
+        let model = library.viewModel
+        func names(_ shelf: LibraryShelf) -> [String] { model.manga(on: shelf).compactMap(\.title) }
+
+        await model.loadLibrary()
+        print("DEMO start: \(LibraryShelf.allCases.map(names))")
+        await model.move(manga: titles.suffix(3).map(\.identifier), to: .archive)
+        print("DEMO moved: \(LibraryShelf.allCases.map(names))")
+        for shelf in LibraryShelf.allCases {
+            await model.setSort(method: .alphabetical, ascending: false, on: shelf)
+        }
+        let before = LibraryShelf.allCases.map(names)
+        await model.setSort(method: .alphabetical, ascending: true, on: .reading)
+        let after = LibraryShelf.allCases.map(names)
+        print("DEMO reading sorted: \(after[0])")
+        print("DEMO only reading changed: \(after[0] == before[0].reversed() && after[1] == before[1] && after[2] == before[2])")
+        if screen == "reordered" {
+            model.move(shelf: .archive, to: .reading)
+            print("DEMO order: \(model.shelves)")
+        }
+        LibraryShelfStore.shared.reload()
+        print("DEMO stored: \(LibraryShelf.allCases.map(names) == after) \(model.shelves)")
+        library.updateDataSource()
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
+
+        if screen == "archive" {
+            let view = library.collectionView
+            let bottom = view.contentSize.height - view.bounds.height + view.adjustedContentInset.bottom
+            view.setContentOffset(CGPoint(x: 0, y: max(bottom, 0)), animated: false)
+        } else if screen == "menu" {
+            let board = library.collectionView.supplementaryView(
+                forElementKind: LibraryShelfHeader.elementKind,
+                at: IndexPath(item: 0, section: 0)
+            )
+            if #available(iOS 17.4, *) {
+                board?.subviews.compactMap { $0 as? UIButton }.first?.performPrimaryAction()
+            }
+        }
     }
 
     private static func drawCover(_ title: String, hue: CGFloat) -> Data {

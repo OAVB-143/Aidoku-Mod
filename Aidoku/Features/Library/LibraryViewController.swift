@@ -37,6 +37,12 @@ class LibraryViewController: OldMangaCollectionViewController {
         sharesBackground: false
     )
 
+    private lazy var shelfButton: UIBarButtonItem = {
+        let item = UIBarButtonItem(title: "Move to Shelf", image: UIImage(systemName: "books.vertical"))
+        item.isEnabled = false
+        return item
+    }()
+
     private func makeBarButton(systemName: String? = nil, action: Selector?, titleKey: String, sharesBackground: Bool = true) -> UIBarButtonItem {
         let item = UIBarButtonItem(
             image: systemName.flatMap { UIImage(systemName: $0) },
@@ -147,8 +153,16 @@ class LibraryViewController: OldMangaCollectionViewController {
         )
         addButton.image = UIImage(systemName: "folder.badge.plus")
 
+        shelfButton.menu = UIMenu(title: "Move to Shelf", children: [
+            UIDeferredMenuElement.uncached { [weak self] completion in
+                completion(self?.makeShelfActions(current: nil) { self?.moveSelected(to: $0) } ?? [])
+            }
+        ])
+
         toolbarItems = [
             deleteButton,
+            UIBarButtonItem(systemItem: .flexibleSpace),
+            shelfButton,
             UIBarButtonItem(systemItem: .flexibleSpace),
             addButton
         ]
@@ -205,7 +219,19 @@ class LibraryViewController: OldMangaCollectionViewController {
             }
         }
 
+        let shelfRegistration = makeShelfHeaderRegistration()
+
+        collectionView.dragDelegate = self
+        collectionView.dropDelegate = self
+        collectionView.dragInteractionEnabled = true
+
         dataSource.supplementaryViewProvider = { collectionView, kind, indexPath in
+            if kind == LibraryShelfHeader.elementKind {
+                return collectionView.dequeueConfiguredReusableSupplementary(
+                    using: shelfRegistration,
+                    for: indexPath
+                )
+            }
             if kind == UICollectionView.elementKindSectionHeader {
                 return collectionView.dequeueConfiguredReusableSupplementary(
                     using: registration,
@@ -372,7 +398,8 @@ class LibraryViewController: OldMangaCollectionViewController {
                     false
                 }
                 if !libraryReloaded {
-                    if self.viewModel.sortMethod == .lastUpdated || self.viewModel.sortMethod == .lastChapter {
+                    let sortMethod = self.viewModel.sortMethod(for: id)
+                    if sortMethod == .lastUpdated || sortMethod == .lastChapter {
                         // if sorting by updated or last chapter, or pinning updated, we need to reload the library to update the order
                         await self.viewModel.loadLibrary()
                     } else {
@@ -464,6 +491,27 @@ class LibraryViewController: OldMangaCollectionViewController {
                 await self.viewModel.mangaRead(mangaId: item.chapterId.mangaIdentifier)
                 self.updateDataSource()
             }
+        }
+    }
+
+    // board above the titles of each shelf
+    override func configure(section: NSCollectionLayoutSection, at index: Int) {
+        let snapshot = dataSource.snapshot()
+        let isEmpty = snapshot.sectionIdentifiers[safe: index].map { snapshot.numberOfItems(inSection: $0) == 0 } ?? false
+        let board = NSCollectionLayoutBoundarySupplementaryItem(
+            layoutSize: NSCollectionLayoutSize(
+                widthDimension: .fractionalWidth(1),
+                heightDimension: .absolute(isEmpty ? LibraryShelfHeader.emptyHeight : LibraryShelfHeader.boardHeight)
+            ),
+            elementKind: LibraryShelfHeader.elementKind,
+            alignment: .top
+        )
+        section.boundarySupplementaryItems = [board]
+        section.contentInsets.top = isEmpty ? 0 : 10
+        if #available(iOS 16.0, *) {
+            section.supplementaryContentInsetsReference = .none
+        } else {
+            section.supplementariesFollowContentInsets = false
         }
     }
 
@@ -602,6 +650,7 @@ extension LibraryViewController {
             let hasSelectedItems = !(collectionView.indexPathsForSelectedItems?.isEmpty ?? true)
             toolbarItems?.first?.isEnabled = hasSelectedItems
             toolbarItems?.last?.isEnabled = hasSelectedItems
+            shelfButton.isEnabled = hasSelectedItems
         } else if !(self.navigationController?.isToolbarHidden ?? true) {
             // fade out toolbar
             UIView.animate(withDuration: CATransaction.animationDuration()) {
@@ -770,17 +819,21 @@ extension LibraryViewController {
         var snapshot = NSDiffableDataSourceSnapshot<Section, MangaInfo>()
 
         if !locked {
-            if !viewModel.pinnedManga.isEmpty {
-                snapshot.appendSections(Section.allCases)
-                snapshot.appendItems(viewModel.pinnedManga, toSection: .pinned)
-            } else {
-                snapshot.appendSections([.regular])
+            let isSearching = !(navigationItem.searchController?.searchBar.text?.isEmpty ?? true)
+            let shelves = viewModel.shelves.map { (shelf: $0, manga: viewModel.manga(on: $0)) }
+            // an empty shelf stays in place, except in search results and in a library without titles
+            if shelves.contains(where: { !$0.manga.isEmpty }) {
+                for (shelf, manga) in shelves where !isSearching || !manga.isEmpty {
+                    snapshot.appendSections([.shelf(shelf)])
+                    snapshot.appendItems(manga, toSection: .shelf(shelf))
+                }
             }
-
-            snapshot.appendItems(viewModel.manga, toSection: .regular)
         }
 
-        dataSource.apply(snapshot)
+        dataSource.apply(snapshot) { [weak self] in
+            self?.updateShelfHeaders()
+        }
+        updateShelfHeaders()
 
         // handle empty library or category
         if navigationItem.searchController?.searchBar.text?.isEmpty ?? true {
@@ -948,14 +1001,6 @@ extension LibraryViewController {
 
 // MARK: - Sorting and Filtering
 extension LibraryViewController {
-    func setSort(method: LibraryViewModel.SortMethod, ascending: Bool) {
-        Task {
-            await viewModel.setSort(method: method, ascending: ascending)
-            updateDataSource()
-            updateMoreMenu()
-        }
-    }
-
     func toggleFilter(method: LibraryFilter.FilterMethod, value: String? = nil) {
         Task {
             await viewModel.toggleFilter(method: method, value: value)
@@ -1069,7 +1114,7 @@ extension LibraryViewController {
             } else {
                 menu.replacingChildren(menu.children.map { element in
                     guard let menu = element as? UIMenu else { return element }
-                    if menu.children.first?.title == NSLocalizedString("SORT_BY") {
+                    if menu.children.contains(where: { $0.title == NSLocalizedString("BUTTON_FILTER") }) {
                         let shouldShowRemoveFilter = !self.viewModel.filters.isEmpty
                         let isShowingRemoveFilter = menu.children.last?.title == NSLocalizedString("REMOVE_FILTER")
 
@@ -1135,31 +1180,6 @@ extension LibraryViewController {
                 self.updateMoreMenu()
             }
         ]
-
-        let sortMenu = UIMenu(
-            title: NSLocalizedString("SORT_BY"),
-            subtitle: viewModel.sortMethod.title,
-            image: UIImage(systemName: "arrow.up.arrow.down"),
-            children: [
-                UIMenu(options: .displayInline, children: LibraryViewModel.SortMethod.allCases.map { method in
-                    UIAction(
-                        title: method.title,
-                        state: viewModel.sortMethod == method ? .on : .off
-                    ) { [weak self] _ in
-                        self?.setSort(method: method, ascending: false)
-                    }
-                }),
-                UIMenu(options: .displayInline, children: [false, true].map { ascending in
-                    UIAction(
-                        title: ascending ? viewModel.sortMethod.ascendingTitle : viewModel.sortMethod.descendingTitle,
-                        state: viewModel.sortAscending == ascending ? .on : .off
-                    ) { [weak self] _ in
-                        guard let self else { return }
-                        self.setSort(method: self.viewModel.sortMethod, ascending: ascending)
-                    }
-                })
-            ]
-        )
 
         let filterMenu = UIDeferredMenuElement.uncached { [weak self] completion in
             guard let self else {
@@ -1238,7 +1258,7 @@ extension LibraryViewController {
             children: [
                 UIMenu(options: .displayInline, children: [selectAction]),
                 UIMenu(options: .displayInline, children: layoutActions),
-                UIMenu(options: .displayInline, children: [sortMenu, filterMenu])
+                UIMenu(options: .displayInline, children: [filterMenu])
             ]
         )
 
@@ -1403,25 +1423,13 @@ extension LibraryViewController {
         super.collectionView(collectionView, didHighlightItemAt: indexPath)
     }
 
-    private func mangaInfo(at path: IndexPath) -> MangaInfo {
-        let manga: [MangaInfo] = if path.section == 0 && !viewModel.pinnedManga.isEmpty {
-            viewModel.pinnedManga
-        } else {
-            viewModel.manga
-        }
-
-        return manga[path.row]
-    }
-
     func collectionView(
         _ collectionView: UICollectionView,
         contextMenuConfigurationForItemsAt indexPaths: [IndexPath],
         point: CGPoint
     ) -> UIContextMenuConfiguration? {
-        guard let indexPath = indexPaths.first else { return nil }
-
-        let manga = mangaInfo(at: indexPath)
-        let mangaInfo = indexPaths.map(mangaInfo(at:))
+        let mangaInfo = indexPaths.compactMap { dataSource.itemIdentifier(for: $0) }
+        guard let indexPath = indexPaths.first, let manga = mangaInfo.first else { return nil }
 
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ -> UIMenu? in
             var actions: [UIMenuElement] = []
@@ -1447,6 +1455,15 @@ extension LibraryViewController {
                     }
                 ]))
             }
+
+            let shelves = Set(mangaInfo.map { self.viewModel.shelf(for: $0.id) })
+            actions.append(UIMenu(
+                title: "Move to Shelf",
+                image: UIImage(systemName: "books.vertical"),
+                children: self.makeShelfActions(current: shelves.count == 1 ? shelves.first : nil) { [weak self] shelf in
+                    self?.move(manga: mangaInfo.map(\.id), to: shelf)
+                }
+            ))
 
             if AppSettings.library.opensReaderView.get(), mangaInfo.count == 1 {
                 actions.append(UIAction(

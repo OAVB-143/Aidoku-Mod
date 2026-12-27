@@ -15,6 +15,19 @@ class LibraryViewModel {
     var pinnedManga: [MangaInfo] = []
     var sourceKeys: [String] = []
 
+    // what the shelves are sorted by, and which titles were started
+    private struct SortValues {
+        let lastRead: Date?
+        let lastOpened: Date?
+        let lastUpdated: Date?
+        let dateAdded: Date?
+        let lastChapter: Date?
+        let totalChapters: Int
+    }
+    private var sortValues: [MangaIdentifier: SortValues] = [:]
+    private var startedManga: Set<MangaIdentifier> = []
+    private let shelfStore = LibraryShelfStore.shared
+
     // temporary storage when searching
     private var searchQuery: String = ""
     private var storedManga: [MangaInfo]?
@@ -91,18 +104,6 @@ class LibraryViewModel {
             }
         }
 
-        var sortStringValue: String {
-            switch self {
-                case .alphabetical: "manga.title"
-                case .lastRead: "lastRead"
-                case .lastOpened: "lastOpened"
-                case .lastUpdated: "lastUpdated"
-                case .dateAdded: "dateAdded"
-                case .lastChapter: "lastChapter"
-                case .unreadChapters: ""
-                case .totalChapters: "manga.chapterCount"
-            }
-        }
     }
 
     struct BadgeType: OptionSet {
@@ -113,8 +114,6 @@ class LibraryViewModel {
     }
 
     lazy var pinType: PinType = getPinType()
-    lazy var sortMethod = SortMethod(rawValue: AppSettings.library.sortOption.get()) ?? .lastOpened
-    lazy var sortAscending = AppSettings.library.sortAscending.get()
     lazy var badgeType: BadgeType = {
         var type: BadgeType = []
         if AppSettings.library.unreadChapterBadges.get() {
@@ -184,8 +183,7 @@ extension LibraryViewModel {
     }
 
     func reloadSettings() {
-        sortMethod = SortMethod(rawValue: AppSettings.library.sortOption.get()) ?? .lastOpened
-        sortAscending = AppSettings.library.sortAscending.get()
+        shelfStore.reload()
         if
             let data = AppSettings.library.filtersData.get(),
             let restoredFilters = try? JSONDecoder().decode([LibraryFilter].self, from: data),
@@ -226,11 +224,15 @@ extension LibraryViewModel {
             actuallyEmpty,
             pinnedManga,
             manga,
-            sourceKeys
-        ) = await CoreDataManager.shared.container.performBackgroundTask { @Sendable [sortMethod, sortAscending, pinType] context in
+            sourceKeys,
+            sortValues,
+            startedManga
+        ) = await CoreDataManager.shared.container.performBackgroundTask { @Sendable [pinType] context in
             var pinnedManga: [MangaInfo] = []
             var manga: [MangaInfo] = []
             var sourceKeys: Set<String> = []
+            var sortValues: [MangaIdentifier: SortValues] = [:]
+            var startedManga: Set<MangaIdentifier> = []
 
             let request = LibraryMangaObject.fetchRequest()
             if let currentCategory {
@@ -242,16 +244,8 @@ extension LibraryViewModel {
             } else {
                 request.predicate = NSPredicate(format: "manga != nil")
             }
-            if sortMethod != .unreadChapters {
-                request.sortDescriptors = [
-                    NSSortDescriptor(
-                        key: sortMethod.sortStringValue,
-                        ascending: sortMethod == .alphabetical ? !sortAscending : sortAscending
-                    )
-                ]
-            }
             guard let libraryObjects = try? context.fetch(request) else {
-                return (false, true, pinnedManga, manga, sourceKeys)
+                return (false, true, pinnedManga, manga, sourceKeys, sortValues, startedManga)
             }
 
             let actuallyEmpty = libraryObjects.isEmpty
@@ -278,6 +272,17 @@ extension LibraryViewModel {
                 )
 
                 sourceKeys.insert(mangaObject.sourceId)
+                sortValues[info.id] = SortValues(
+                    lastRead: libraryObject.lastRead,
+                    lastOpened: libraryObject.lastOpened,
+                    lastUpdated: libraryObject.lastUpdated,
+                    dateAdded: libraryObject.dateAdded,
+                    lastChapter: libraryObject.lastChapter,
+                    totalChapters: Int(mangaObject.chapterCount)
+                )
+                if CoreDataManager.shared.hasHistory(mangaId: info.id, context: context) {
+                    startedManga.insert(info.id)
+                }
 
                 // process filters
                 var filteredSourceKeys: Set<String> = []
@@ -360,7 +365,7 @@ extension LibraryViewModel {
                 }
             }
 
-            return (true, actuallyEmpty, pinnedManga, manga, sourceKeys)
+            return (true, actuallyEmpty, pinnedManga, manga, sourceKeys, sortValues, startedManga)
         }
 
         guard success else { return }
@@ -370,6 +375,8 @@ extension LibraryViewModel {
         self.storedPinnedManga = nil
         self.storedManga = nil
         self.sourceKeys = sourceKeys.sorted()
+        self.sortValues = sortValues
+        self.startedManga = startedManga
         self.actuallyEmpty = actuallyEmpty
 
         await fetchUnreads(skipSortCheck: true)
@@ -409,9 +416,7 @@ extension LibraryViewModel {
             self.manga = manga
         }
 
-        if sortMethod == .unreadChapters {
-            await sortLibrary()
-        }
+        sortShelves()
 
         if !searchQuery.isEmpty {
             await search(query: searchQuery)
@@ -452,26 +457,30 @@ extension LibraryViewModel {
             }
             return ret
         }
+        // a title that was started or cleared can belong on another shelf now
+        let changesShelf = manga.contains {
+            shelfStore.placement(of: $0.id) == nil && startedManga.contains($0.id) != read
+        }
         await MainActor.run {
             for count in unreadCounts {
                 if let pinnedIndex = pinnedManga.firstIndex(where: { $0.hashValue == count.key }) {
                     pinnedManga[pinnedIndex].unread = count.value
-                    if read && sortMethod == .lastRead && pinnedIndex != 0 {
+                    if read && sortMethod(for: pinnedManga[pinnedIndex].id) == .lastRead {
                         let manga = pinnedManga.remove(at: pinnedIndex)
-                        pinnedManga.insert(manga, at: 0)
+                        pinnedManga.insert(manga, at: sortAscending(for: manga.id) ? pinnedManga.count : 0)
                     }
                 } else if let mangaIndex = self.manga.firstIndex(where: { $0.hashValue == count.key }) {
                     self.manga[mangaIndex].unread = count.value
-                    if read && sortMethod == .lastRead && mangaIndex != 0 {
+                    if read && sortMethod(for: self.manga[mangaIndex].id) == .lastRead {
                         let manga = self.manga.remove(at: mangaIndex)
-                        self.manga.insert(manga, at: 0)
+                        self.manga.insert(manga, at: sortAscending(for: manga.id) ? self.manga.count : 0)
                     }
                 }
             }
         }
-        if pinType == .unread || activeFilters.contains(where: { $0.type == .hasUnread }) {
+        if changesShelf || pinType == .unread || activeFilters.contains(where: { $0.type == .hasUnread }) {
             await loadLibrary()
-        } else if sortMethod == .unreadChapters {
+        } else if isSortedByUnread {
             await sortLibrary()
         }
     }
@@ -519,7 +528,7 @@ extension LibraryViewModel {
         }
 
         // re-sort library if needed
-        if !skipSortCheck && sortMethod == .unreadChapters {
+        if !skipSortCheck && isSortedByUnread {
             await sortLibrary()
         }
     }
@@ -553,7 +562,7 @@ extension LibraryViewModel {
         if didUpdate {
             if pinType == .unread {
                 await loadLibrary()
-            } else if sortMethod == .unreadChapters {
+            } else if isSortedByUnread {
                 await sortLibrary()
             }
         }
@@ -582,61 +591,16 @@ extension LibraryViewModel {
         }
     }
 
-    @MainActor
     func sortLibrary() async {
-        switch sortMethod {
-            case .alphabetical:
-                if sortAscending {
-                    pinnedManga.sort { $0.title ?? "" > $1.title ?? "" }
-                    manga.sort { $0.title ?? "" > $1.title ?? "" }
-                } else {
-                    pinnedManga.sort { $0.title ?? "" < $1.title ?? "" }
-                    manga.sort { $0.title ?? "" < $1.title ?? "" }
-                }
-
-            case .unreadChapters:
-                if sortAscending {
-                    pinnedManga.sort {
-                        if $0.unread == 0 {
-                            false
-                        } else if $1.unread == 0 {
-                            true
-                        } else {
-                            $0.unread < $1.unread
-                        }
-                    }
-                    manga.sort {
-                        if $0.unread == 0 {
-                            false
-                        } else if $1.unread == 0 {
-                            true
-                        } else {
-                            $0.unread < $1.unread
-                        }
-                    }
-                } else {
-                    pinnedManga.sort { $0.unread > $1.unread }
-                    manga.sort { $0.unread > $1.unread }
-                }
-
-            default:
-                await loadLibrary()
+        let usesStoredDates = shelfStore.state.shelves.contains {
+            ![SortMethod.alphabetical, .unreadChapters].contains(sortMethod(on: $0))
         }
-    }
-
-    func setSort(method: SortMethod, ascending: Bool) async {
-        guard sortMethod != method || sortAscending != ascending else {
-            return
+        if usesStoredDates {
+            // the dates may have changed since they were loaded
+            await loadLibrary()
+        } else {
+            sortShelves()
         }
-        if sortAscending != ascending {
-            sortAscending = ascending
-            AppSettings.library.sortAscending.set(sortAscending)
-        }
-        if sortMethod != method {
-            sortMethod = method
-            AppSettings.library.sortOption.set(sortMethod.rawValue)
-        }
-        await sortLibrary()
     }
 
     func toggleFilter(method: LibraryFilter.FilterMethod, value: String? = nil) async {
@@ -696,6 +660,8 @@ extension LibraryViewModel {
     // returns true if library was reloaded
     @discardableResult
     func mangaOpened(mangaId: MangaIdentifier) async -> Bool {
+        let sortMethod = self.sortMethod(for: mangaId)
+        let sortAscending = self.sortAscending(for: mangaId)
         guard sortMethod == .lastOpened || pinType.needsUpdateOnContentOpen else { return false }
 
         var libraryReloaded = false
@@ -736,8 +702,14 @@ extension LibraryViewModel {
             await loadLibrary()
             return
         }
+        if !startedManga.contains(mangaId) && shelfStore.placement(of: mangaId) == nil {
+            // it was just started, so it moves to the reading shelf
+            await loadLibrary()
+            return
+        }
 
-        guard sortMethod == .lastRead else { return }
+        let sortAscending = self.sortAscending(for: mangaId)
+        guard sortMethod(for: mangaId) == .lastRead else { return }
 
         if let pinnedIndex = pinnedManga.firstIndex(where: { $0.id == mangaId }) {
             let manga = pinnedManga.remove(at: pinnedIndex)
@@ -781,5 +753,99 @@ extension LibraryViewModel {
             mangaId: manga.id,
             categories: [currentCategory]
         )
+    }
+}
+
+// MARK: - Shelves
+extension LibraryViewModel {
+    var shelves: [LibraryShelf] {
+        shelfStore.state.shelves
+    }
+
+    /// Titles stay where they were put. The others are on the reading shelf once they have been started.
+    func shelf(for manga: MangaIdentifier) -> LibraryShelf {
+        shelfStore.placement(of: manga) ?? (startedManga.contains(manga) ? .reading : .planning)
+    }
+
+    func manga(on shelf: LibraryShelf) -> [MangaInfo] {
+        (pinnedManga + manga).filter { self.shelf(for: $0.id) == shelf }
+    }
+
+    func sortMethod(on shelf: LibraryShelf) -> SortMethod {
+        SortMethod(rawValue: shelfStore.sort(for: shelf).method) ?? .lastOpened
+    }
+
+    func sortAscending(on shelf: LibraryShelf) -> Bool {
+        shelfStore.sort(for: shelf).ascending
+    }
+
+    func sortMethod(for manga: MangaIdentifier) -> SortMethod {
+        sortMethod(on: shelf(for: manga))
+    }
+
+    func sortAscending(for manga: MangaIdentifier) -> Bool {
+        sortAscending(on: shelf(for: manga))
+    }
+
+    func setSort(method: SortMethod, ascending: Bool, on shelf: LibraryShelf) async {
+        shelfStore.setSort(.init(method: method.rawValue, ascending: ascending), for: shelf)
+        await loadLibrary()
+    }
+
+    func move(manga: [MangaIdentifier], to shelf: LibraryShelf) async {
+        shelfStore.place(manga, on: shelf)
+        await loadLibrary()
+    }
+
+    func move(shelf: LibraryShelf, to target: LibraryShelf) {
+        shelfStore.move(shelf, to: target)
+    }
+
+    private var isSortedByUnread: Bool {
+        shelves.contains { sortMethod(on: $0) == .unreadChapters }
+    }
+
+    /// Sorts the titles of each shelf by the shelf's own sort.
+    private func sortShelves() {
+        pinnedManga = sortedByShelf(pinnedManga)
+        manga = sortedByShelf(manga)
+    }
+
+    private func sortedByShelf(_ manga: [MangaInfo]) -> [MangaInfo] {
+        let groups = Dictionary(grouping: manga) { shelf(for: $0.id) }
+        return shelves.flatMap { shelf in
+            let method = sortMethod(on: shelf)
+            let ascending = sortAscending(on: shelf)
+            return (groups[shelf] ?? []).sorted { isOrdered($0, before: $1, method: method, ascending: ascending) }
+        }
+    }
+
+    private func isOrdered(_ first: MangaInfo, before second: MangaInfo, method: SortMethod, ascending: Bool) -> Bool {
+        func compare<Value: Comparable>(_ value: (SortValues) -> Value?, default defaultValue: Value) -> Bool? {
+            let lhs = sortValues[first.id].flatMap(value) ?? defaultValue
+            let rhs = sortValues[second.id].flatMap(value) ?? defaultValue
+            return lhs == rhs ? nil : (lhs < rhs) == ascending
+        }
+
+        let titleOrder = (first.title ?? "").localizedStandardCompare(second.title ?? "")
+        let result: Bool? = switch method {
+            case .alphabetical: titleOrder == (ascending ? .orderedDescending : .orderedAscending)
+            case .lastRead: compare(\.lastRead, default: .distantPast)
+            case .lastOpened: compare(\.lastOpened, default: .distantPast)
+            case .lastUpdated: compare(\.lastUpdated, default: .distantPast)
+            case .dateAdded: compare(\.dateAdded, default: .distantPast)
+            case .lastChapter: compare(\.lastChapter, default: .distantPast)
+            case .totalChapters: compare({ $0.totalChapters }, default: 0)
+            case .unreadChapters:
+                if first.unread == second.unread {
+                    nil
+                } else if first.unread == 0 || second.unread == 0 {
+                    // titles without unread chapters go last either way
+                    second.unread == 0
+                } else {
+                    (first.unread < second.unread) == ascending
+                }
+        }
+        return result ?? (titleOrder == .orderedAscending)
     }
 }
